@@ -365,6 +365,7 @@ export class DiscordGateway {
   #disposed = false
   #ready = null
   #identified = false
+  #resumeTimer
 
   constructor({ token, intents, proxy, onDispatch, log }) {
     this.#token = token
@@ -454,6 +455,8 @@ export class DiscordGateway {
       this.#heartbeat = undefined
       this.#awaitingAck = false
       this.#identified = false
+      clearTimeout(this.#resumeTimer)
+      this.#resumeTimer = undefined
       if (this.#disposed) return
       this.#log(`gateway closed (${code} ${String(reason || '')})`)
       this.#scheduleReconnect()
@@ -517,8 +520,20 @@ export class DiscordGateway {
           this.#send(1, this.#seq)
         }, interval)
         this.#heartbeat.unref?.()
-        if (this.#sessionId) this.#resume()
-        else this.#identify()
+        if (this.#sessionId) {
+          this.#log('resuming gateway session')
+          this.#resume()
+          clearTimeout(this.#resumeTimer)
+          this.#resumeTimer = setTimeout(() => {
+            if (this.#disposed || this.#identified) return
+            this.#log('resume did not complete; identifying a fresh session')
+            this.#sessionId = null
+            this.#identify()
+          }, 10000)
+          this.#resumeTimer.unref?.()
+        } else {
+          this.#identify()
+        }
         break
       }
       case 11:
@@ -532,6 +547,8 @@ export class DiscordGateway {
       case 9: {
         this.#log('gateway invalid session')
         this.#sessionId = null
+        clearTimeout(this.#resumeTimer)
+        this.#resumeTimer = undefined
         setTimeout(() => {
           if (!this.#disposed) this.#identify()
         }, 2000 + Math.random() * 3000)
@@ -543,11 +560,26 @@ export class DiscordGateway {
           this.#resumeUrl = payload.d.resume_gateway_url ?? this.#resumeUrl
           this.#retry = 0
           this.#identified = true
+          clearTimeout(this.#resumeTimer)
+          this.#resumeTimer = undefined
           if (this.#reconnectTimer) {
             clearTimeout(this.#reconnectTimer)
             this.#reconnectTimer = undefined
           }
           this.#onDispatch('READY', payload.d)
+          return
+        }
+        if (payload.t === 'RESUMED') {
+          this.#retry = 0
+          this.#identified = true
+          clearTimeout(this.#resumeTimer)
+          this.#resumeTimer = undefined
+          if (this.#reconnectTimer) {
+            clearTimeout(this.#reconnectTimer)
+            this.#reconnectTimer = undefined
+          }
+          this.#log('gateway session resumed')
+          this.#onDispatch('RESUMED', payload.d)
           return
         }
         this.#onDispatch(payload.t, payload.d)
@@ -566,6 +598,8 @@ export class DiscordGateway {
     this.#disposed = true
     this.#awaitingAck = false
     this.#identified = false
+    clearTimeout(this.#resumeTimer)
+    this.#resumeTimer = undefined
     if (this.#reconnectTimer) {
       clearTimeout(this.#reconnectTimer)
       this.#reconnectTimer = undefined

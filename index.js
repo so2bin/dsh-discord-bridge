@@ -1645,6 +1645,12 @@ export function apply(ctx, config = {}) {
           }
           return
         }
+        if (type === 'RESUMED') {
+          log('gateway session resumed; bridge healthy')
+          const home = cfg.channelId || [...bindings.keys()][0]
+          if (home) void sayTo(home, '🟢 dsh bridge 已恢复连接')
+          return
+        }
         if (type === 'MESSAGE_CREATE') {
           void onMessage(data)
         }
