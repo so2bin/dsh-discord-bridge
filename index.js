@@ -1285,7 +1285,13 @@ export function apply(ctx, config = {}) {
         const label = kind === 'completed' ? '完成' : kind === 'aborted' ? '已停止' : `结束(${kind})`
         const agent = ctx.agents.get(session.id)
         const tail = agent ? describe(agent) : `会话结束 · ${shortId(session.id)}`
-        broadcast(`${icon} ${label} · turn ${event.data?.turn ?? '?'} · ${tail}`)
+        const errorMessage = event.data?.reason?.error?.message
+        const detail =
+          kind === 'error' && typeof errorMessage === 'string' && errorMessage.trim()
+            ? `\n${clip(errorMessage.trim(), 300)}`
+            : ''
+        const hint = kind === 'error' ? '\n\n如果持续失败，在本频道发 `!new` 新建会话后重试。' : ''
+        broadcast(`${icon} ${label} · turn ${event.data?.turn ?? '?'} · ${tail}${detail}${hint}`)
         return
       }
       default:
